@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
   pull_request:
-    branches: [main]
+    branches: [main, dev]
 
 permissions:
   contents: read
@@ -18,6 +18,21 @@ jobs:
     name: Build, format and test
     runs-on: ubuntu-latest
     timeout-minutes: 15
+
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_DB: easyscale_test
+          POSTGRES_USER: easyscale
+          POSTGRES_PASSWORD: easyscale
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U easyscale -d easyscale_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
 
     steps:
       - name: Checkout
@@ -38,4 +53,6 @@ jobs:
         run: dotnet build EasyScale.sln --configuration Release --no-restore
 
       - name: Test
+        env:
+          EASYSCALE_TEST_CONNECTION: Host=localhost;Port=5432;Database=easyscale_test;Username=easyscale;Password=easyscale
         run: dotnet test EasyScale.sln --configuration Release --no-build --verbosity normal
