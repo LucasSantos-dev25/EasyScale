@@ -1,17 +1,24 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using EasyScale.Api.Data;
+using EasyScale.Api.Extensions;
 using EasyScale.Api.HealthChecks;
+using EasyScale.Api.Middleware;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
-using Npgsql;
 using Scalar.AspNetCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
-var postgresConnectionString = builder.Configuration.GetConnectionString("Postgres")
-    ?? throw new InvalidOperationException(
-        "Connection string 'Postgres' is not configured. Set ConnectionStrings__Postgres or update appsettings.json.");
+builder.Services.AddApplicationServices();
+builder.Services.AddControllers()
+    .AddJsonOptions(options =>
+    {
+        options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase));
+    });
 
-builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(postgresConnectionString));
 builder.Services.AddHealthChecks()
     .AddCheck<PostgresHealthCheck>("postgresql", tags: ["ready"]);
+
 builder.Services.AddOpenApi(options =>
 {
     options.AddDocumentTransformer((document, _, _) =>
@@ -23,11 +30,23 @@ builder.Services.AddOpenApi(options =>
         return Task.CompletedTask;
     });
 });
-builder.Services.AddProblemDetails();
+
+builder.Services.AddProblemDetails(options =>
+{
+    options.CustomizeProblemDetails = context =>
+    {
+        context.ProblemDetails.Extensions["traceId"] = context.HttpContext.TraceIdentifier;
+    };
+});
 
 var app = builder.Build();
 
-app.UseExceptionHandler();
+if (app.Environment.IsDevelopment())
+{
+    await app.Services.ApplyMigrationsAsync();
+}
+
+app.UseMiddleware<ExceptionHandlingMiddleware>();
 
 app.MapGet("/", (IWebHostEnvironment environment) => Results.Ok(new
 {
@@ -55,6 +74,8 @@ app.MapHealthChecks("/health/ready", new HealthCheckOptions
 {
     Predicate = registration => registration.Tags.Contains("ready"),
 });
+
+app.MapControllers();
 
 app.Run();
 
