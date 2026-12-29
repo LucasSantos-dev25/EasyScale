@@ -1,23 +1,46 @@
 using System.Net;
 using System.Text.Json;
-using Microsoft.AspNetCore.Mvc.Testing;
+using EasyScale.IntegrationTests.Fixtures;
 using Shouldly;
 
 namespace EasyScale.IntegrationTests;
 
-public sealed class HealthEndpointsTests : IClassFixture<WebApplicationFactory<Program>>
+[Collection(IntegrationTestGroup.Name)]
+public sealed class HealthEndpointsTests : IAsyncLifetime
 {
-    private readonly HttpClient _client;
+    private readonly IntegrationTestFixture _fixture;
+    private HttpClient _client = null!;
 
-    public HealthEndpointsTests(WebApplicationFactory<Program> factory)
+    public HealthEndpointsTests(IntegrationTestFixture fixture)
     {
-        _client = factory.CreateClient();
+        _fixture = fixture;
+    }
+
+    public Task InitializeAsync()
+    {
+        _client = _fixture.CreateClient();
+        return _fixture.ResetDatabaseAsync();
+    }
+
+    public Task DisposeAsync()
+    {
+        _client.Dispose();
+        return Task.CompletedTask;
     }
 
     [Fact]
     public async Task LiveHealthEndpointReturnsHealthy()
     {
         using var response = await _client.GetAsync("/health/live");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await response.Content.ReadAsStringAsync()).ShouldBe("Healthy");
+    }
+
+    [Fact]
+    public async Task ReadyHealthEndpointReturnsHealthyWhenPostgresIsReachable()
+    {
+        using var response = await _client.GetAsync("/health/ready");
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
         (await response.Content.ReadAsStringAsync()).ShouldBe("Healthy");
@@ -38,6 +61,8 @@ public sealed class HealthEndpointsTests : IClassFixture<WebApplicationFactory<P
             .GetProperty("title")
             .GetString()
             .ShouldBe("EasyScale API");
+        document.RootElement.GetProperty("paths").TryGetProperty("/api/v1/workspaces", out _).ShouldBeTrue();
+        document.RootElement.GetProperty("paths").TryGetProperty("/api/v1/tasks/{id}", out _).ShouldBeTrue();
     }
 
     [Fact]
