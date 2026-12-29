@@ -46,3 +46,9 @@ trim_trailing_whitespace = false
 
 [*.{sh,bash}]
 indent_size = 2
+
+# EF Core migration files are generated and keep their own style.
+[src/EasyScale.Api/Data/Migrations/*.cs]
+generated_code = true
+dotnet_analyzer_diagnostic.severity = none
+dotnet_diagnostic.IDE0161.severity = none
